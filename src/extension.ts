@@ -105,6 +105,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.window.onDidChangeVisibleTextEditors(() => {
       void dm.refreshVisibleEditors();
     }),
+    vscode.window.onDidChangeActiveColorTheme(() => {
+      void dm.refreshVisibleEditors();
+    }),
     vscode.workspace.onDidChangeTextDocument((event) => {
       dm.scheduleRefresh(event.document, event.contentChanges);
     }),

@@ -9,8 +9,11 @@ GitBlms is a VS Code extension that brings a GoLand-style inline Git blame exper
 - Repository: [https://github.com/gee-coder/git-blms.git](https://github.com/gee-coder/git-blms.git)
 - Issues: [https://github.com/gee-coder/git-blms/issues](https://github.com/gee-coder/git-blms/issues)
 
-## 1.0.2 Highlights
+## 1.0.3 Highlights
 
+- Custom primary annotation color with accessible OKLCH age buckets
+- Separate light/dark theme tones with automatic readable text color
+- Color settings grouped together in VS Code Settings
 - GoLand-inspired left-side blame column with stable layout
 - Age-based color buckets that make new and old code easy to scan at a glance
 - Hover details for author, commit time, hash, and summary
@@ -33,6 +36,7 @@ GitBlms is a VS Code extension that brings a GoLand-style inline Git blame exper
 - Hover-only commit details on the blame area to avoid blocking the code editor
 - Large-file guardrails and blame caching to reduce performance cost
 - Configurable maximum annotation width for compact blame layout
+- Custom primary blame color with automatic OKLCH age buckets, light/dark theme tones, and readable text contrast
 
 ## Install
 
@@ -57,7 +61,8 @@ Default keybinding:
 | Setting | Default | Description |
 | --- | --- | --- |
 | `git-blms.enabled` | `false` | Enables inline blame annotations globally |
-| `git-blms.colorScheme` | `"blue"` | Annotation palette: `blue`, `green`, `purple` |
+| `git-blms.colorScheme` | `"blue"` | Annotation palette: `blue`, `green`, `purple`, `custom` |
+| `git-blms.customColor` | `"#3b82f6"` | Primary annotation color used when `colorScheme` is `custom`. GitBlms generates readable light/dark theme age buckets from this color instead of using it directly as a flat background |
 | `git-blms.dateFormat` | `"absolute"` | `relative` or `absolute` timestamp display |
 | `git-blms.maxLineCount` | `5000` | Skip blame rendering for very large files |
 | `git-blms.cacheTimeout` | `60000` | Blame cache lifetime in milliseconds |
@@ -76,6 +81,8 @@ VS Code decorations can render a stable info column before code and provide hove
 - Commit actions through hover links and the command palette
 
 ## Development
+
+Update the root `VERSION` file before packaging. The packaging scripts sync that value into `package.json` and `package-lock.json`.
 
 ```bash
 npm install

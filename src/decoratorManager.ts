@@ -13,6 +13,7 @@ import {
   calculateUncommittedAnnotationBorder,
   calculateUncommittedAnnotationColor
 } from "./colorCalculator";
+import type { ColorTone } from "./colorCalculator";
 import { resolveDisplayLanguage, t } from "./i18n";
 import { formatCompactTimestamp, formatFullDateTime, getVisualWidth, isWideCharacter } from "./relativeTime";
 import { buildTransientBlameLines, hasStructuralLineChange, hasStructuralLineDeletion } from "./transientLineState";
@@ -26,6 +27,12 @@ const COLUMN_MARGIN_RIGHT_CH = 0.25;
 const TIME_DISPLAY_WIDTH = 10;  // Fixed width for time display
 const SEPARATOR_WIDTH = 2;       // Width of separator between time and username
 const DEFAULT_MAX_ANNOTATION_WIDTH = 22;  // Default max annotation width from config
+
+interface AnnotationVisualStyle {
+  color: string;
+  backgroundColor: string;
+  border: string;
+}
 
 export class DecoratorManager implements vscode.Disposable {
   private readonly committedDecorationType = vscode.window.createTextEditorDecorationType({
@@ -570,27 +577,23 @@ export class DecoratorManager implements vscode.Disposable {
     const isCurrentAuthor = Boolean(
       config.highlightCurrentAuthor && config.currentAuthorColor.trim() && isCurrentAuthorLine(line, currentAuthor)
     );
-    const annotationColor = isCurrentAuthor
-      ? calculateCurrentAuthorAnnotationColor(timestampMs, config.currentAuthorColor)
-      : calculateAnnotationColor(timestampMs, config.colorScheme);
-    const annotationBackground = isCurrentAuthor
-      ? calculateCurrentAuthorAnnotationBackground(timestampMs, config.currentAuthorColor)
-      : calculateAnnotationBackground(timestampMs, config.colorScheme);
-    const annotationBorder = isCurrentAuthor
-      ? calculateCurrentAuthorAnnotationBorder(timestampMs, config.currentAuthorColor)
-      : calculateAnnotationBorder(timestampMs, config.colorScheme);
+    const contentText = buildAnnotationText(line, timestampMs, config, locale, language, usernameDisplayWidth);
+    const now = Date.now();
+    const darkStyle = calculateAnnotationVisualStyle(timestampMs, config, isCurrentAuthor, "dark", now);
+    const lightStyle = calculateAnnotationVisualStyle(timestampMs, config, isCurrentAuthor, "light", now);
+    const darkBefore = buildAnnotationAttachmentOptions(contentText, annotationWidth, darkStyle);
+    const lightBefore = buildAnnotationAttachmentOptions(contentText, annotationWidth, lightStyle);
 
     return {
       range,
       hoverMessage: buildHoverMessage(document.uri, line, language),
       renderOptions: {
-        before: {
-          contentText: buildAnnotationText(line, timestampMs, config, locale, language, usernameDisplayWidth),
-          color: annotationColor,
-          backgroundColor: annotationBackground,
-          margin: `0 ${COLUMN_MARGIN_RIGHT_CH}ch 0 0`,
-          width: annotationWidth,
-          textDecoration: `none; padding: 0.08em ${COLUMN_HORIZONTAL_PADDING_CH}ch 0.08em ${COLUMN_HORIZONTAL_PADDING_CH}ch; border-left: 3px solid ${annotationBorder};`
+        before: darkBefore,
+        dark: {
+          before: darkBefore
+        },
+        light: {
+          before: lightBefore
         }
       }
     };
@@ -677,6 +680,43 @@ function buildUncommittedAnnotationText(
   // Format "Uncommitted" text to the same width as username
   const formattedUncommitted = truncateAndPadToDisplayWidth(uncommittedText, usernameDisplayWidth);
   return `${dateText}  ${formattedUncommitted}`;
+}
+
+function buildAnnotationAttachmentOptions(
+  contentText: string,
+  annotationWidth: string,
+  style: AnnotationVisualStyle
+): vscode.ThemableDecorationAttachmentRenderOptions {
+  return {
+    contentText,
+    color: style.color,
+    backgroundColor: style.backgroundColor,
+    margin: `0 ${COLUMN_MARGIN_RIGHT_CH}ch 0 0`,
+    width: annotationWidth,
+    textDecoration: `none; padding: 0.08em ${COLUMN_HORIZONTAL_PADDING_CH}ch 0.08em ${COLUMN_HORIZONTAL_PADDING_CH}ch; border-left: 3px solid ${style.border};`
+  };
+}
+
+function calculateAnnotationVisualStyle(
+  timestampMs: number,
+  config: GitBlmsConfig,
+  isCurrentAuthor: boolean,
+  tone: ColorTone,
+  now: number
+): AnnotationVisualStyle {
+  if (isCurrentAuthor) {
+    return {
+      color: calculateCurrentAuthorAnnotationColor(timestampMs, config.currentAuthorColor, now, tone),
+      backgroundColor: calculateCurrentAuthorAnnotationBackground(timestampMs, config.currentAuthorColor, now, tone),
+      border: calculateCurrentAuthorAnnotationBorder(timestampMs, config.currentAuthorColor, now, tone)
+    };
+  }
+
+  return {
+    color: calculateAnnotationColor(timestampMs, config.colorScheme, config.customColor, now, tone),
+    backgroundColor: calculateAnnotationBackground(timestampMs, config.colorScheme, config.customColor, now, tone),
+    border: calculateAnnotationBorder(timestampMs, config.colorScheme, config.customColor, now, tone)
+  };
 }
 
 function buildHoverMessage(
@@ -874,7 +914,17 @@ function calculateGutterIconColor(
     isCurrentAuthorLine(line, currentAuthor)
   );
 
+  const tone = getActiveColorTone();
+  const now = Date.now();
+
   return isCurrentAuthor
-    ? calculateCurrentAuthorAnnotationBackground(timestampMs, config.currentAuthorColor)
-    : calculateAnnotationBackground(timestampMs, config.colorScheme);
+    ? calculateCurrentAuthorAnnotationBackground(timestampMs, config.currentAuthorColor, now, tone)
+    : calculateAnnotationBackground(timestampMs, config.colorScheme, config.customColor, now, tone);
+}
+
+function getActiveColorTone(): ColorTone {
+  const kind = vscode.window.activeColorTheme.kind;
+  return kind === vscode.ColorThemeKind.Light || kind === vscode.ColorThemeKind.HighContrastLight
+    ? "light"
+    : "dark";
 }

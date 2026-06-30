@@ -43,6 +43,30 @@ To restore previous behavior:
 1. 在 settings.json 中设置 `"git-blms.enabled": true`
 2. 右键点击编辑器 → "Show Git Gutter" 启用颜色指示器
 
+## [1.0.3] - 2026-06-30
+
+### Added
+
+- Added `custom` to `git-blms.colorScheme` and introduced `git-blms.customColor` for choosing a custom primary annotation color.
+- Added OKLCH-based age buckets that generate readable light and dark theme tones from blue, green, purple, or a custom color.
+- Annotation text now automatically chooses a readable foreground color, so light palettes such as orange or yellow no longer rely on low-contrast white text.
+
+### Changed
+
+- Reordered settings so all color-related options appear together: scheme, custom color, uncommitted color, current-author highlight, and current-author color.
+- Added a root `VERSION` file and packaging helpers so local VSIX builds and Open VSX publishing use the same version number.
+
+### 新增
+
+- `git-blms.colorScheme` 新增 `custom`，并新增 `git-blms.customColor`，用于设置自定义注解主色。
+- 基于 OKLCH 自动生成时间色阶，支持 blue、green、purple 和自定义主色，并分别适配浅色/深色主题。
+- 注解文字颜色会根据背景自动选择，橙色、黄色等浅色主色不再出现白字看不清的问题。
+
+### 变更
+
+- 设置页重新排序，将所有颜色相关配置集中到一起：主色方案、自定义主色、未提交颜色、当前作者高亮和当前作者颜色。
+- 新增根目录 `VERSION` 文件和打包辅助脚本，本地 VSIX 打包与 Open VSX 发布会使用同一个版本号。
+
 ## [1.0.2] - 2026-03-23
 
 ### Added

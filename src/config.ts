@@ -32,6 +32,7 @@ export function getExtensionConfig(): GitBlmsConfig {
   return {
     enabled: configuration.get<boolean>("enabled", false),
     colorScheme: configuration.get<GitBlmsConfig["colorScheme"]>("colorScheme", "blue"),
+    customColor: configuration.get<string>("customColor", "#3b82f6"),
     dateFormat: configuration.get<GitBlmsConfig["dateFormat"]>("dateFormat", "absolute"),
     maxLineCount: configuration.get<number>("maxLineCount", 5000),
     cacheTimeout: configuration.get<number>("cacheTimeout", 60_000),

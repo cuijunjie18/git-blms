@@ -5,6 +5,7 @@
 .workbuddy/**
 .claude/**
 .cursor/**
+.codegraph/**
 openspec/**
 node_modules/**
 src/**
@@ -12,4 +13,7 @@ out/test/**
 eslint.config.mjs
 tsconfig.json
 package-lock.json
+VERSION
 scripts/**
+*.vsix
+需求prd文档.md

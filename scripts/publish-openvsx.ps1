@@ -35,6 +35,9 @@ function Get-NpxCommand {
 $projectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $projectRoot
 
+$syncVersionScript = Join-Path $PSScriptRoot "sync-version.ps1"
+& $syncVersionScript
+
 $npxCommand = Get-NpxCommand
 
 $packageJsonPath = Join-Path $projectRoot "package.json"

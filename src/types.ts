@@ -1,10 +1,11 @@
-export type ColorScheme = "blue" | "green" | "purple";
+export type ColorScheme = "blue" | "green" | "purple" | "custom";
 export type DateFormat = "relative" | "absolute";
 export type DisplayLanguage = "auto" | "zh-CN" | "en";
 
 export interface GitBlmsConfig {
   enabled: boolean;
   colorScheme: ColorScheme;
+  customColor: string;
   dateFormat: DateFormat;
   maxLineCount: number;
   cacheTimeout: number;
