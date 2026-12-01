@@ -25,7 +25,7 @@ export function activate(context: vscode.ExtensionContext): void {
   const outputChannel = vscode.window.createOutputChannel("GitBlms");
   const gitService = new GitService();
   const blameManager = new BlameManager(gitService);
-  decoratorManager = new DecoratorManager(blameManager);
+  decoratorManager = new DecoratorManager(blameManager, outputChannel);
 
   // Use non-null assertion since decoratorManager is assigned above
   const dm = decoratorManager!;
@@ -42,8 +42,9 @@ export function activate(context: vscode.ExtensionContext): void {
 
   // Show Blame - enables inline annotations (independent of gutter)
   registerCommand(COMMAND_SHOW_BLAME, async () => {
-    dm.setAnnotationEnabled(true);
-    await updateAnnotationEnabledContext(true);
+    if (await dm.showAnnotations(vscode.window.activeTextEditor)) {
+      await updateAnnotationEnabledContext(dm.isAnnotationEnabled());
+    }
   });
 
   // Hide Blame - disables inline annotations (independent of gutter)
@@ -124,8 +125,15 @@ export function activate(context: vscode.ExtensionContext): void {
 
       const enabled = getExtensionConfig().enabled;
       void updateEnabledContext(enabled);
+      if (event.affectsConfiguration("git-blms.enabled")) {
+        dm.setAnnotationEnabled(enabled);
+        void updateAnnotationEnabledContext(enabled);
+      }
 
-      if (!enabled) {
+      if (!enabled && (
+        event.affectsConfiguration("git-blms.enabled") ||
+        (!dm.isAnnotationEnabled() && !dm.isGutterEnabled())
+      )) {
         dm.clearAllEditors();
         blameManager.clearAll();
         return;

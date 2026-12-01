@@ -19,8 +19,8 @@ interface ConfigurationInspectionLike<T> {
   workspaceFolderValue?: T;
 }
 
-export function getExtensionConfig(): GitBlmsConfig {
-  const configuration = vscode.workspace.getConfiguration(EXTENSION_SECTION);
+export function getExtensionConfig(resource?: vscode.Uri): GitBlmsConfig {
+  const configuration = vscode.workspace.getConfiguration(EXTENSION_SECTION, resource);
   const currentAuthorColor = configuration.get<string>("currentAuthorColor", "#d97706");
   const configuredCurrentAuthorColor = getConfiguredValue<string>(
     configuration.inspect("currentAuthorColor") as ConfigurationInspectionLike<string> | undefined

@@ -100,6 +100,13 @@ npm run package:vsix
 npm run publish:openvsx
 ```
 
+如果系统是Mac，则使用下面的命令本地编包，执行后，会在当前目录下生成 `.vsix` 文件：
+```bash
+npm ci --ignore-scripts
+npx --yes @vscode/vsce package
+```
+
+
 如果还需要先创建 publisher namespace，可以执行：
 
 ```bash

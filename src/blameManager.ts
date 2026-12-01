@@ -15,7 +15,11 @@ export class BlameManager {
 
   constructor(private readonly gitService: GitService) {}
 
-  async getBlame(document: vscode.TextDocument, config: GitBlmsConfig): Promise<BlameLookupResult> {
+  async getBlame(
+    document: vscode.TextDocument,
+    config: GitBlmsConfig,
+    options: { allowLargeFile?: boolean } = {}
+  ): Promise<BlameLookupResult> {
     const locale = vscode.env.language || Intl.DateTimeFormat().resolvedOptions().locale;
     const language = resolveDisplayLanguage(config.language, locale);
 
@@ -27,7 +31,7 @@ export class BlameManager {
       };
     }
 
-    if (document.lineCount > config.maxLineCount) {
+    if (document.lineCount > config.maxLineCount && !options.allowLargeFile) {
       return {
         kind: "skip",
         code: "too-large",
@@ -77,7 +81,8 @@ export class BlameManager {
   ): Promise<BlameLookupResult> {
     try {
       const blame = await this.gitService.getBlame(document.uri.fsPath, {
-        contents: document.isDirty ? document.getText() : undefined
+        contents: document.isDirty ? document.getText() : undefined,
+        uncommittedContents: () => document.getText()
       });
 
       if (!blame) {

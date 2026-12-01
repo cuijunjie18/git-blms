@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import * as path from "node:path";
 import type { ResolvedLanguage } from "./i18n";
 import type { BlameLineInfo, BlameResult, GitAuthorIdentity } from "./types";
@@ -11,6 +12,13 @@ interface GitCommandResult {
 interface GetBlameOptions {
   repoRoot?: string;
   contents?: string;
+  uncommittedContents?: () => string;
+}
+
+class GitCommandError extends Error {
+  constructor(message: string, readonly exitCode: number | null) {
+    super(message);
+  }
 }
 
 export class GitService {
@@ -48,15 +56,23 @@ export class GitService {
       args.push("--", relativePath);
     }
 
-    const [commandResult, currentAuthor] = await Promise.all([
-      this.runGitCommand(args, repoRoot, options.contents),
+    const [lines, currentAuthor] = await Promise.all([
+      this.runGitCommand(args, repoRoot, options.contents)
+        .then(({ stdout }) => parseBlamePorcelain(stdout))
+        .catch(async (error: unknown) => {
+          if (!(error instanceof GitCommandError) || await this.hasFileInHead(repoRoot, relativePath)) {
+            throw error;
+          }
+          const contents = options.uncommittedContents?.() ?? options.contents ?? await readFile(filePath, "utf8");
+          return createUncommittedLines(contents);
+        }),
       this.getCurrentAuthorForRepo(repoRoot)
     ]);
 
     return {
       repoRoot,
       filePath,
-      lines: parseBlamePorcelain(commandResult.stdout),
+      lines,
       generatedAt: Date.now(),
       fromDirtyContent: options.contents !== undefined,
       currentAuthor
@@ -136,6 +152,22 @@ export class GitService {
     return pending;
   }
 
+  private async hasFileInHead(repoRoot: string, relativePath: string): Promise<boolean> {
+    try {
+      await this.runGitCommand(["rev-parse", "--verify", "--quiet", "HEAD"], repoRoot);
+    } catch (error) {
+      if (error instanceof GitCommandError && error.exitCode === 1) {
+        return false;
+      }
+      throw error;
+    }
+    const { stdout } = await this.runGitCommand(
+      ["--literal-pathspecs", "ls-tree", "-z", "HEAD", "--", relativePath],
+      repoRoot
+    );
+    return stdout.length > 0;
+  }
+
   private runGitCommand(args: string[], cwd: string, stdinText?: string): Promise<GitCommandResult> {
     return new Promise((resolve, reject) => {
       const child = spawn("git", args, {
@@ -168,9 +200,17 @@ export class GitService {
           return;
         }
 
-        reject(new Error(stderr.trim() || `git ${args.join(" ")} failed with exit code ${code ?? "unknown"}`));
+        reject(new GitCommandError(
+          stderr.trim() || `git ${args.join(" ")} failed with exit code ${code ?? "unknown"}`,
+          code
+        ));
       });
 
+      child.stdin.on("error", (error: NodeJS.ErrnoException) => {
+        if (error.code !== "EPIPE") {
+          reject(error);
+        }
+      });
       if (stdinText !== undefined) {
         child.stdin.write(stdinText);
       }
@@ -263,6 +303,20 @@ export function parseBlamePorcelain(output: string): BlameLineInfo[] {
   }
 
   return entries.sort((left, right) => left.lineNumber - right.lineNumber);
+}
+
+function createUncommittedLines(contents: string): BlameLineInfo[] {
+  const authorTime = Math.floor(Date.now() / 1000);
+  return contents.split(/\r\n|\r|\n/).map((_, lineNumber) => ({
+    lineNumber,
+    commitHash: "0000000000000000000000000000000000000000",
+    shortCommitHash: "0000000",
+    author: "Not Committed Yet",
+    authorMail: "",
+    authorTime,
+    summary: "",
+    isUncommitted: true
+  }));
 }
 
 function normalizeGitPath(value: string): string {

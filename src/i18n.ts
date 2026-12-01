@@ -15,6 +15,10 @@ type TranslationKey =
   | "message.noCommitInfo"
   | "message.uncommittedNoDetails"
   | "message.readCommitFailed"
+  | "message.largeFileWarning"
+  | "action.showAnyway"
+  | "action.adjustLineLimit"
+  | "action.cancel"
   | "skip.notFile"
   | "skip.notInRepo"
   | "skip.readBlameFailed";
@@ -33,6 +37,10 @@ const TRANSLATIONS: Record<ResolvedLanguage, Record<TranslationKey, string>> = {
     "message.noCommitInfo": "当前光标所在行暂无可查看的提交信息。",
     "message.uncommittedNoDetails": "当前行为未提交的修改，暂时没有提交详情。",
     "message.readCommitFailed": "读取提交详情失败。",
+    "message.largeFileWarning": "显示全部行的注解可能增加耗时和内存占用。仍然显示仅对当前文件临时生效，隐藏注解或关闭文件后恢复行数限制。",
+    "action.showAnyway": "仍然显示",
+    "action.adjustLineLimit": "调整阈值",
+    "action.cancel": "取消",
     "skip.notFile": "GitBlms 只支持本地磁盘上的文件。",
     "skip.notInRepo": "当前文件不在 Git 仓库中。",
     "skip.readBlameFailed": "读取 Git blame 失败。"
@@ -50,6 +58,10 @@ const TRANSLATIONS: Record<ResolvedLanguage, Record<TranslationKey, string>> = {
     "message.noCommitInfo": "No commit details are available for the current line.",
     "message.uncommittedNoDetails": "The current line is uncommitted and has no commit details yet.",
     "message.readCommitFailed": "Failed to read commit details.",
+    "message.largeFileWarning": "Showing annotations for every line may take more time and memory. Show Anyway temporarily bypasses the limit only for this file, until annotations are hidden or the file is closed.",
+    "action.showAnyway": "Show Anyway",
+    "action.adjustLineLimit": "Adjust Limit",
+    "action.cancel": "Cancel",
     "skip.notFile": "GitBlms only supports files on the local filesystem.",
     "skip.notInRepo": "The current file is not inside a Git repository.",
     "skip.readBlameFailed": "Failed to read Git blame."

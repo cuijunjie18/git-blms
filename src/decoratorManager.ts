@@ -14,7 +14,7 @@ import {
   calculateUncommittedAnnotationColor
 } from "./colorCalculator";
 import type { ColorTone } from "./colorCalculator";
-import { resolveDisplayLanguage, t } from "./i18n";
+import { formatTooLargeSkipReason, resolveDisplayLanguage, t } from "./i18n";
 import { formatCompactTimestamp, formatFullDateTime, getVisualWidth, isWideCharacter } from "./relativeTime";
 import { buildTransientBlameLines, hasStructuralLineChange, hasStructuralLineDeletion } from "./transientLineState";
 import type { BlameLineInfo, GitAuthorIdentity, GitBlmsConfig } from "./types";
@@ -44,6 +44,8 @@ export class DecoratorManager implements vscode.Disposable {
   private readonly pendingRefreshes = new Map<string, NodeJS.Timeout>();
   private readonly refreshGeneration = new Map<string, number>();
   private readonly skipMessages = new Map<string, string>();
+  private readonly largeFileOverrides = new Set<string>();
+  private annotationRequestGeneration = 0;
   private readonly renderedBlameLines = new Map<string, BlameLineInfo[]>();
   private readonly renderedLineInfo = new Map<string, Map<number, BlameLineInfo>>();
   private readonly lastAnnotationWidths = new Map<string, number>();
@@ -55,31 +57,67 @@ export class DecoratorManager implements vscode.Disposable {
   private gutterEnabled = true;
   private annotationEnabled = true;
 
-  constructor(private readonly blameManager: BlameManager) {}
+  constructor(
+    private readonly blameManager: BlameManager,
+    private readonly outputChannel?: vscode.OutputChannel
+  ) {}
 
   async refreshVisibleEditors(): Promise<void> {
-    await Promise.all(vscode.window.visibleTextEditors.map((editor) => this.refreshEditor(editor)));
+    const editorsByDocument = new Map<string, vscode.TextEditor>();
+    for (const editor of vscode.window.visibleTextEditors) {
+      editorsByDocument.set(editor.document.uri.toString(), editor);
+    }
+    await Promise.all([...editorsByDocument.values()].map((editor) => this.refreshEditor(editor)));
   }
 
-  async refreshEditor(editor?: vscode.TextEditor): Promise<void> {
+  async refreshEditor(editor?: vscode.TextEditor, reportFailure = false): Promise<void> {
+    try {
+      await this.refreshEditorBlame(editor, reportFailure);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      this.outputChannel?.appendLine(`[error] ${editor?.document.uri.fsPath ?? ""}: ${reason}`);
+      if (reportFailure) {
+        void vscode.window.showErrorMessage(`GitBlms: ${reason}`);
+      }
+    }
+  }
+
+  private async refreshEditorBlame(editor?: vscode.TextEditor, reportFailure = false): Promise<void> {
     if (!editor || editor.document.uri.scheme !== "file") {
       return;
     }
 
-    const config = getExtensionConfig();
+    const config = getExtensionConfig(editor.document.uri);
     const documentKey = editor.document.uri.toString();
     const generation = (this.refreshGeneration.get(documentKey) ?? 0) + 1;
     this.refreshGeneration.set(documentKey, generation);
 
-    const lookup = await this.blameManager.getBlame(editor.document, config);
-    if (this.refreshGeneration.get(documentKey) !== generation) {
+    const startedAt = Date.now();
+    const allowLargeFile = this.annotationEnabled && this.largeFileOverrides.has(documentKey);
+    this.outputChannel?.appendLine(
+      `[blame] ${editor.document.uri.fsPath}: lines=${editor.document.lineCount}, maxLineCount=${config.maxLineCount}, allowLargeFile=${allowLargeFile}, annotationEnabled=${this.annotationEnabled}`
+    );
+    const lookup = await this.blameManager.getBlame(editor.document, config, { allowLargeFile });
+    if (editor.document.isClosed || this.refreshGeneration.get(documentKey) !== generation) {
       return;
     }
 
+    const editors = vscode.window.visibleTextEditors.filter(
+      (visibleEditor) => visibleEditor.document.uri.toString() === documentKey
+    );
+    if (!editors.includes(editor)) {
+      editors.push(editor);
+    }
     if (lookup.kind === "skip") {
-      this.clearEditor(editor);
+      for (const target of editors) {
+        this.clearEditor(target);
+      }
       this.clearDocumentState(documentKey);
+      this.outputChannel?.appendLine(`[skip:${lookup.code}] ${editor.document.uri.fsPath}: ${lookup.reason}`);
       this.maybeShowSkipReason(editor, lookup.reason, lookup.code);
+      if (reportFailure) {
+        void vscode.window.showWarningMessage(`GitBlms: ${lookup.reason}`);
+      }
       return;
     }
 
@@ -111,7 +149,12 @@ export class DecoratorManager implements vscode.Disposable {
       lookup.blame.currentAuthor
     );
 
-    this.setEditorDecorations(editor, annotationOptions);
+    for (const target of editors) {
+      this.setEditorDecorations(target, annotationOptions);
+    }
+    this.outputChannel?.appendLine(
+      `[decorations] ${editor.document.uri.fsPath}: blameLines=${lookup.blame.lines.length}, inlineAnnotations=${this.annotationEnabled ? annotationOptions.committed.length + annotationOptions.uncommitted.length : 0}, editors=${editors.length}, elapsedMs=${Date.now() - startedAt}`
+    );
   }
 
   scheduleRefresh(
@@ -156,6 +199,7 @@ export class DecoratorManager implements vscode.Disposable {
       clearTimeout(pending);
       this.pendingRefreshes.delete(key);
     }
+    this.largeFileOverrides.delete(key);
     this.skipMessages.delete(key);
     this.refreshGeneration.delete(key);
     this.clearDocumentState(key);
@@ -167,12 +211,14 @@ export class DecoratorManager implements vscode.Disposable {
   }
 
   clearAllEditors(): void {
+    this.annotationRequestGeneration += 1;
+    this.largeFileOverrides.clear();
+    this.skipMessages.clear();
+    for (const [documentKey, generation] of this.refreshGeneration) {
+      this.refreshGeneration.set(documentKey, generation + 1);
+    }
     for (const editor of vscode.window.visibleTextEditors) {
       this.clearEditor(editor);
-      // Clear gutter decorations
-      for (const decorationType of this.gutterDecorationTypes.values()) {
-        editor.setDecorations(decorationType, []);
-      }
     }
     this.renderedBlameLines.clear();
     this.renderedLineInfo.clear();
@@ -182,6 +228,9 @@ export class DecoratorManager implements vscode.Disposable {
   }
 
   dispose(): void {
+    this.annotationRequestGeneration += 1;
+    this.largeFileOverrides.clear();
+    this.refreshGeneration.clear();
     for (const editor of vscode.window.visibleTextEditors) {
       this.clearEditor(editor);
     }
@@ -216,8 +265,57 @@ export class DecoratorManager implements vscode.Disposable {
    * @param enabled - Whether to show inline annotations
    */
   setAnnotationEnabled(enabled: boolean): void {
+    this.annotationRequestGeneration += 1;
     this.annotationEnabled = enabled;
+    if (!enabled) {
+      this.largeFileOverrides.clear();
+    }
     void this.refreshVisibleEditors();
+  }
+
+  async showAnnotations(editor?: vscode.TextEditor): Promise<boolean> {
+    const requestGeneration = ++this.annotationRequestGeneration;
+    if (!editor || editor.document.uri.scheme !== "file" || editor.document.isClosed) {
+      return false;
+    }
+
+    const document = editor.document;
+    const documentKey = document.uri.toString();
+    const config = getExtensionConfig(document.uri);
+    if (document.lineCount > config.maxLineCount && !this.largeFileOverrides.has(documentKey)) {
+      const locale = vscode.env.language || Intl.DateTimeFormat().resolvedOptions().locale;
+      const language = resolveDisplayLanguage(config.language, locale);
+      const showAnyway = { title: t(language, "action.showAnyway") };
+      const adjustLineLimit = { title: t(language, "action.adjustLineLimit") };
+      const cancel = { title: t(language, "action.cancel"), isCloseAffordance: true };
+      const choice = await vscode.window.showWarningMessage(
+        formatTooLargeSkipReason(language, document.lineCount, config.maxLineCount),
+        { modal: true, detail: `${document.uri.fsPath}\n\n${t(language, "message.largeFileWarning")}` },
+        showAnyway,
+        adjustLineLimit,
+        cancel
+      );
+
+      if (this.annotationRequestGeneration !== requestGeneration || document.isClosed) {
+        return false;
+      }
+      if (choice === adjustLineLimit) {
+        await vscode.commands.executeCommand("workbench.action.openSettings", "git-blms.maxLineCount");
+        return false;
+      }
+      if (choice !== showAnyway) {
+        return false;
+      }
+      this.largeFileOverrides.add(documentKey);
+    }
+
+    this.annotationEnabled = true;
+    await this.refreshEditor(editor, true);
+    if (this.annotationRequestGeneration !== requestGeneration || document.isClosed || !this.annotationEnabled) {
+      return false;
+    }
+    void this.refreshVisibleEditors();
+    return true;
   }
 
   /**
@@ -276,6 +374,9 @@ export class DecoratorManager implements vscode.Disposable {
   private clearEditor(editor: vscode.TextEditor): void {
     editor.setDecorations(this.committedDecorationType, []);
     editor.setDecorations(this.uncommittedDecorationType, []);
+    for (const decorationType of this.gutterDecorationTypes.values()) {
+      editor.setDecorations(decorationType, []);
+    }
   }
 
   private buildDecorationOptions(
@@ -440,7 +541,6 @@ export class DecoratorManager implements vscode.Disposable {
   }
 
   private clearDocumentState(documentKey: string): void {
-    this.skipMessages.delete(documentKey);
     this.renderedBlameLines.delete(documentKey);
     this.renderedLineInfo.delete(documentKey);
     this.lastAnnotationWidths.delete(documentKey);
